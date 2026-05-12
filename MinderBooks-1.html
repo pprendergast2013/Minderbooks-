@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MinderBooks">
+<meta name="theme-color" content="#1c3a2e">
+<title>MinderBooks — Childminder Accounts</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: #f7f5f0; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: #2d6a4f !important; background: #fff !important; }
+  input[type=number]::-webkit-inner-spin-button,
+  input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; }
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-thumb { background: #ccc; border-radius: 2px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState } = React;
+
+
+
+// ── UK Tax Constants 2024/25 ──────────────────────────────
+const PERSONAL_ALLOWANCE = 12570;
+const HIGHER_THRESHOLD   = 50270;
+const BASIC_RATE         = 0.20;
+const HIGHER_RATE        = 0.40;
+const NI4_LOWER          = 12570;
+const NI4_UPPER          = 50270;
+const NI4_MAIN           = 0.09;
+const NI4_UPPER_RATE     = 0.02;
+const NI2_WEEKLY         = 3.45;
+const MILEAGE_RATE_1     = 0.45; // first 10,000 miles
+const MILEAGE_RATE_2     = 0.25; // over 10,000
+const HOME_FLAT_RATE     = 6.00; // £6/week HMRC simplified
+
+const MONTHS = ["April","May","June","July","August","September","October","November","December","January","February","March"];
+const QUARTERS = [
+  { label:"Q1", months:["April","May","June"],            deadline:"5 Aug" },
+  { label:"Q2", months:["July","August","September"],     deadline:"5 Nov" },
+  { label:"Q3", months:["October","November","December"], deadline:"5 Feb" },
+  { label:"Q4", months:["January","February","March"],    deadline:"5 May" },
+];
+
+// HMRC-mapped childminder expense categories
+const CATEGORIES = [
+  // HOME USE
+  { id:"home_flat",    label:"Use of Home (Flat Rate)",         icon:"🏠", group:"Home",          hmrc:"Use of home",            type:"monthly", pct:100, hint:"HMRC simplified: £6/week. Auto-calculated — just enter weeks worked." },
+  { id:"home_calc",    label:"Use of Home (Room Calculation)",  icon:"🏠", group:"Home",          hmrc:"Use of home",            type:"calc",    pct:100, hint:"More accurate — based on rooms used and hours worked." },
+  { id:"electricity",  label:"Electricity",                     icon:"⚡", group:"Home",          hmrc:"Premises costs",         type:"monthly", pct:33,  hint:"HMRC accepts 33% of bill for childminders." },
+  { id:"gas",          label:"Gas / Heating",                   icon:"🔥", group:"Home",          hmrc:"Premises costs",         type:"monthly", pct:33,  hint:"33% of gas bill claimable." },
+  { id:"water",        label:"Water Rates",                     icon:"💧", group:"Home",          hmrc:"Premises costs",         type:"monthly", pct:33,  hint:"33% of water bill." },
+  { id:"broadband",    label:"Broadband / Phone",               icon:"📶", group:"Home",          hmrc:"Telephone/internet",     type:"monthly", pct:33,  hint:"33% of broadband/phone bill." },
+  // TRAVEL
+  { id:"mileage",      label:"Business Mileage",                icon:"🚗", group:"Travel",        hmrc:"Motor expenses",         type:"mileage", pct:100, hint:"45p/mile first 10,000 miles, 25p/mile after. Log each journey." },
+  { id:"petrol",       label:"Petrol (% business use)",         icon:"⛽", group:"Travel",        hmrc:"Motor expenses",         type:"monthly", pct:100, hint:"Enter business-use portion only." },
+  { id:"parking",      label:"Parking & Tolls",                 icon:"🅿️", group:"Travel",        hmrc:"Motor expenses",         type:"receipt", pct:100, hint:"Parking for business trips only." },
+  // CHILDREN
+  { id:"food",         label:"Food & Meals (minded children)",  icon:"🍽️", group:"Children",      hmrc:"Cost of sales",          type:"receipt", pct:100, hint:"Food bought specifically for minded children. Keep receipts." },
+  { id:"snacks",       label:"Snacks & Drinks",                 icon:"🍎", group:"Children",      hmrc:"Cost of sales",          type:"receipt", pct:100, hint:"Daily snacks for minded children." },
+  { id:"nappies",      label:"Nappies",                         icon:"👶", group:"Children",      hmrc:"Cost of sales",          type:"receipt", pct:100, hint:"Nappies for minded children." },
+  { id:"wipes",        label:"Wipes & Toiletries",              icon:"🧻", group:"Children",      hmrc:"Cost of sales",          type:"receipt", pct:100, hint:"Wipes, nappy cream, sun cream for children." },
+  { id:"activities",   label:"Playgroup & Activities",          icon:"🎪", group:"Children",      hmrc:"Cost of sales",          type:"receipt", pct:100, hint:"Playgroup fees, soft play, trips, classes." },
+  { id:"toys",         label:"Toys & Equipment",                icon:"🧸", group:"Children",      hmrc:"Capital allowances",     type:"receipt", pct:100, hint:"Under £500 fully claimable. Over £500 may need depreciating." },
+  { id:"craft",        label:"Craft & Art Supplies",            icon:"🎨", group:"Children",      hmrc:"Cost of sales",          type:"receipt", pct:100, hint:"Paint, paper, glue, play dough etc." },
+  { id:"books",        label:"Books & Educational Resources",   icon:"📚", group:"Children",      hmrc:"Cost of sales",          type:"receipt", pct:100, hint:"Books, puzzles, educational games." },
+  // BUSINESS
+  { id:"insurance",    label:"Public Liability Insurance",      icon:"🛡️", group:"Business",      hmrc:"Insurance",              type:"monthly", pct:100, hint:"Childminder-specific insurance. 100% claimable." },
+  { id:"ofsted",       label:"Ofsted Registration Fee",         icon:"📋", group:"Business",      hmrc:"Professional fees",      type:"receipt", pct:100, hint:"Annual Ofsted registration." },
+  { id:"membership",   label:"NCMA / PACEY Membership",         icon:"🤝", group:"Business",      hmrc:"Professional fees",      type:"receipt", pct:100, hint:"Professional body membership fees." },
+  { id:"training",     label:"Training & First Aid / CPD",      icon:"🎓", group:"Business",      hmrc:"Training",               type:"receipt", pct:100, hint:"First aid renewal, any childminding CPD." },
+  { id:"advertising",  label:"Advertising & Website",           icon:"📣", group:"Business",      hmrc:"Advertising",            type:"receipt", pct:100, hint:"Childminding ads, Facebook, website costs." },
+  { id:"stationery",   label:"Stationery & Record Keeping",     icon:"🗂️", group:"Business",      hmrc:"Office costs",           type:"receipt", pct:100, hint:"Paper, folders, printer ink for records." },
+  { id:"accountant",   label:"Accountant / Software Fees",      icon:"💻", group:"Business",      hmrc:"Professional fees",      type:"receipt", pct:100, hint:"Accountant fees, MTD software subscriptions." },
+  { id:"other",        label:"Other Business Expenses",         icon:"📦", group:"Business",      hmrc:"Other",                  type:"receipt", pct:100, hint:"Any other legitimate business expense." },
+];
+
+const GROUPS = ["Home","Travel","Children","Business"];
+
+const fmt  = n => `£${Number(n||0).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+const num  = v => parseFloat(v)||0;
+const fmtMi = n => Number(n||0).toLocaleString("en-GB",{minimumFractionDigits:1,maximumFractionDigits:1});
+
+function calcMileageClaim(miles) {
+  const m = num(miles);
+  if (m <= 10000) return m * MILEAGE_RATE_1;
+  return 10000 * MILEAGE_RATE_1 + (m - 10000) * MILEAGE_RATE_2;
+}
+
+function calcHomeFlatRate(weeksWorked) {
+  return num(weeksWorked) * HOME_FLAT_RATE;
+}
+
+function calcHomeRooms(totalRooms, roomsUsed, hoursPerWeek, weeksWorked, totalBills) {
+  // HMRC room method: (rooms used / total rooms) × (hours worked / 168) × annual bills
+  const roomRatio  = totalRooms > 0 ? num(roomsUsed) / num(totalRooms) : 0;
+  const timeRatio  = num(hoursPerWeek) > 0 ? num(hoursPerWeek) / 168 : 0;
+  return roomRatio * timeRatio * num(weeksWorked) * (num(totalBills) / num(weeksWorked || 52));
+}
+
+function calcTax(profit) {
+  if (profit <= 0) return { incomeTax:0, ni4:0, ni2:0, total:0, effectiveRate:0 };
+  const taxable  = Math.max(0, profit - PERSONAL_ALLOWANCE);
+  const basic    = Math.min(taxable, HIGHER_THRESHOLD - PERSONAL_ALLOWANCE);
+  const higher   = Math.max(0, taxable - (HIGHER_THRESHOLD - PERSONAL_ALLOWANCE));
+  const incomeTax= basic * BASIC_RATE + higher * HIGHER_RATE;
+  const ni4Base  = Math.max(0, Math.min(profit, NI4_UPPER) - NI4_LOWER);
+  const ni4Top   = Math.max(0, profit - NI4_UPPER);
+  const ni4      = ni4Base * NI4_MAIN + ni4Top * NI4_UPPER_RATE;
+  const ni2      = profit > NI4_LOWER ? NI2_WEEKLY * 52 : 0;
+  const total    = incomeTax + ni4 + ni2;
+  return { incomeTax, ni4, ni2, total, effectiveRate: profit > 0 ? (total/profit)*100 : 0 };
+}
+
+function App() {
+  const [tab, setTab]                   = useState("overview");
+  const [taxYear, setTaxYear]           = useState("2024–25");
+  const [activeMonth, setActiveMonth]   = useState("April");
+  const [homeMethod, setHomeMethod]     = useState("flat"); // flat | rooms
+  const [income, setIncome]             = useState({});
+  const [monthly, setMonthly]           = useState({});
+  const [receipts, setReceipts]         = useState([]);
+  const [mileageLog, setMileageLog]     = useState([]);
+  const [homeSettings, setHomeSettings] = useState({ weeksWorked:48, totalRooms:5, roomsUsed:2, hoursPerWeek:40 });
+  const [showReceipt, setShowReceipt]   = useState(false);
+  const [showMileage, setShowMileage]   = useState(false);
+  const [newReceipt, setNewReceipt]     = useState({ catId:"food", month:"April", desc:"", amount:"", date:"" });
+  const [newMileage, setNewMileage]     = useState({ date:"", from:"", to:"", miles:"", petrol:"", purpose:"" });
+
+  // ── Calculations ───────────────────────────────────────
+  const totalIncome = MONTHS.reduce((s,m) => s + num(income[m]), 0);
+  const totalMiles  = mileageLog.reduce((s,r) => s + num(r.miles), 0);
+  const mileageClaim= calcMileageClaim(totalMiles);
+
+  const totalHomeBills = MONTHS.reduce((s,m) =>
+    s + num(monthly[`electricity_${m}`]) + num(monthly[`gas_${m}`]) + num(monthly[`water_${m}`]), 0);
+
+  const homeClaim = homeMethod === "flat"
+    ? calcHomeFlatRate(homeSettings.weeksWorked)
+    : calcHomeRooms(homeSettings.totalRooms, homeSettings.roomsUsed, homeSettings.hoursPerWeek, homeSettings.weeksWorked, totalHomeBills);
+
+  const getMonthlyExpenses = (month) => {
+    return CATEGORIES.filter(c => c.type === "monthly" && !["home_flat","home_calc"].includes(c.id)).reduce((s,cat) => {
+      return s + num(monthly[`${cat.id}_${month}`]) * (cat.pct / 100);
+    }, 0);
+  };
+
+  const getReceiptExpenses = (month) =>
+    receipts.filter(r => r.month === month).reduce((s,r) => {
+      const cat = CATEGORIES.find(c => c.id === r.catId);
+      return s + num(r.amount) * ((cat?.pct||100)/100);
+    }, 0);
+
+  const getMileageExpenses = (month) =>
+    mileageLog.filter(r => r.month === month).reduce((s,r) => s + calcMileageClaim(r.miles), 0);
+
+  const totalMonthlyExp = MONTHS.reduce((s,m) => s + getMonthlyExpenses(m), 0);
+  const totalReceiptExp = MONTHS.reduce((s,m) => s + getReceiptExpenses(m), 0);
+  const totalMileageExp = mileageLog.reduce((s,r) => s + calcMileageClaim(r.miles), 0);
+  const totalElec       = MONTHS.reduce((s,m) => s + num(monthly[`electricity_${m}`]) * 0.33, 0);
+  const totalGas        = MONTHS.reduce((s,m) => s + num(monthly[`gas_${m}`]) * 0.33, 0);
+
+  const totalExpenses   = homeClaim + totalMonthlyExp + totalReceiptExp + totalMileageExp;
+  const profit          = totalIncome - totalExpenses;
+  const tax             = calcTax(profit);
+
+  // Month-level
+  const monthIncome  = num(income[activeMonth]);
+  const monthExp     = getMonthlyExpenses(activeMonth) + getReceiptExpenses(activeMonth) + getMileageExpenses(activeMonth);
+
+  // Quarter totals for MTD
+  const quarterData = QUARTERS.map(q => {
+    const qIncome = q.months.reduce((s,m) => s + num(income[m]), 0);
+    const qExp    = q.months.reduce((s,m) => s + getMonthlyExpenses(m) + getReceiptExpenses(m) + getMileageExpenses(m), 0);
+    return { ...q, income:qIncome, expenses:qExp, profit:qIncome - qExp };
+  });
+
+  // Cat totals for summary
+  const catTotals = CATEGORIES.filter(c => !["home_flat","home_calc"].includes(c.id)).map(cat => {
+    const total = cat.type === "monthly"
+      ? MONTHS.reduce((s,m) => s + num(monthly[`${cat.id}_${m}`]) * (cat.pct/100), 0)
+      : cat.type === "mileage" ? totalMileageExp
+      : receipts.filter(r => r.catId === cat.id).reduce((s,r) => s + num(r.amount)*(cat.pct/100), 0);
+    return { ...cat, total };
+  }).filter(c => c.total > 0);
+
+  // Styles
+  const C = { green:"#2d6a4f", dark:"#1c3a2e", light:"#95d5b2", bg:"#f7f5f0", white:"#fff", border:"#e8e4dc", gray:"#888", text:"#1c1c1c" };
+  const card   = { background:C.white, borderRadius:14, border:`1px solid ${C.border}`, marginBottom:14, overflow:"hidden" };
+  const cHead  = { padding:"13px 16px 11px", borderBottom:`1px solid ${C.border}`, background:C.bg };
+  const cTitle = { fontFamily:"'Playfair Display',serif", fontSize:15, fontWeight:700, color:C.dark };
+  const inp    = { border:`1.5px solid ${C.border}`, borderRadius:8, padding:"9px 11px", fontSize:14, width:"100%", background:C.bg, color:C.text, fontFamily:"'Lato',sans-serif" };
+  const lbl    = { fontSize:10, fontWeight:700, color:C.gray, letterSpacing:"0.09em", textTransform:"uppercase", display:"block", marginBottom:5 };
+  const btn    = (bg=C.green,color="#fff") => ({ background:bg, color, border:"none", borderRadius:9, padding:"10px 16px", fontSize:13, fontWeight:700, cursor:"pointer", letterSpacing:"0.03em" });
+  const tag    = (bg,color) => ({ background:bg, color, padding:"3px 9px", borderRadius:50, fontSize:10, fontWeight:700 });
+
+  const modalWrap = { position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", zIndex:200, display:"flex", alignItems:"flex-end", justifyContent:"center" };
+  const modalBox  = { background:C.white, borderRadius:"20px 20px 0 0", padding:"24px 18px 36px", width:"100%", maxWidth:520 };
+
+  const TABS = [
+    { id:"overview",  icon:"📊", label:"Summary"  },
+    { id:"income",    icon:"💷", label:"Income"   },
+    { id:"expenses",  icon:"🧾", label:"Expenses" },
+    { id:"mileage",   icon:"🚗", label:"Mileage"  },
+    { id:"mtd",       icon:"📤", label:"MTD"      },
+    { id:"tax",       icon:"📋", label:"Tax"      },
+  ];
+
+  return (
+    <div style={{ minHeight:"100vh", background:C.bg, fontFamily:"'Lato',sans-serif", color:C.text }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Lato:wght@300;400;700&display=swap');
+        *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+        input:focus,select:focus,textarea:focus{outline:none;border-color:#2d6a4f!important;background:#fff!important}
+        input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
+        ::-webkit-scrollbar{width:4px}::-webkit-scrollbar-thumb{background:#ddd;border-radius:2px}
+      `}</style>
+
+      {/* HEADER */}
+      <div style={{ background:C.dark, padding:"18px 18px 14px" }}>
+        <div style={{ display:"flex", alignItems:"flex-start", justifyContent:"space-between" }}>
+          <div>
+            <div style={{ fontFamily:"'Playfair Display',serif", fontSize:24, fontWeight:900, color:"#fff", lineHeight:1 }}>
+              Minder<span style={{ color:C.light }}>Books</span>
+            </div>
+            <div style={{ fontSize:10, color:"#52796f", letterSpacing:"0.14em", marginTop:3, textTransform:"uppercase" }}>Childminder Accounts · MTD Ready</div>
+          </div>
+          <select value={taxYear} onChange={e => setTaxYear(e.target.value)}
+            style={{ background:"#2d4a3e", border:`1px solid #3a5a4a`, borderRadius:8, padding:"6px 10px", color:C.light, fontSize:12, fontWeight:700 }}>
+            {["2023–24","2024–25","2025–26"].map(y => <option key={y}>{y}</option>)}
+          </select>
+        </div>
+        {/* MTD warning if over threshold */}
+        {totalIncome >= 50000 && (
+          <div style={{ marginTop:12, background:"#f4a26133", border:"1px solid #f4a261", borderRadius:8, padding:"8px 12px", fontSize:11, color:"#f4a261", fontWeight:700 }}>
+            ⚠️ Income over £50,000 — Making Tax Digital applies. Quarterly submissions required.
+          </div>
+        )}
+      </div>
+
+      {/* NAV */}
+      <div style={{ display:"flex", background:C.white, borderBottom:`2px solid ${C.border}`, position:"sticky", top:0, zIndex:50, overflowX:"auto" }}>
+        {TABS.map(t => (
+          <button key={t.id} onClick={() => setTab(t.id)} style={{
+            flexShrink:0, flex:1, padding:"10px 4px 8px", background:"none", border:"none",
+            borderBottom: tab===t.id ? `3px solid ${C.green}` : "3px solid transparent",
+            color: tab===t.id ? C.green : "#bbb",
+            fontFamily:"'Lato',sans-serif", fontSize:10, fontWeight:700,
+            letterSpacing:"0.07em", cursor:"pointer", textTransform:"uppercase",
+            display:"flex", flexDirection:"column", alignItems:"center", gap:2,
+          }}>
+            <span style={{ fontSize:17 }}>{t.icon}</span>
+            <span>{t.label}</span>
+          </button>
+        ))}
+      </div>
+
+      <div style={{ padding:"16px 15px 90px", maxWidth:520, margin:"0 auto" }}>
+
+        {/* ════ OVERVIEW ════ */}
+        {tab === "overview" && <>
+          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:14 }}>
+            {[
+              { l:"Gross Income",     v:fmt(totalIncome),   bg:C.dark,               vc:C.light  },
+              { l:"Total Expenses",   v:fmt(totalExpenses), bg:"#2d4a3e",             vc:C.light  },
+              { l:"Net Profit",       v:fmt(profit),        bg: profit>=0 ? C.green : "#8b0000", vc:"#fff" },
+              { l:"Est. Tax Bill",    v:fmt(tax.total),     bg:C.dark,               vc:"#f4a261"},
+            ].map((s,i) => (
+              <div key={i} style={{ background:s.bg, borderRadius:14, padding:"15px 13px" }}>
+                <div style={{ fontSize:9, color:"#52796f", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:5 }}>{s.l}</div>
+                <div style={{ fontFamily:"'Playfair Display',serif", fontSize:21, fontWeight:700, color:s.vc, lineHeight:1 }}>{s.v}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Quarterly at a glance */}
+          <div style={card}>
+            <div style={cHead}><span style={cTitle}>Quarterly Breakdown (MTD)</span></div>
+            <div style={{ overflowX:"auto" }}>
+              <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
+                <thead><tr style={{ background:C.bg }}>
+                  {["Quarter","Months","Income","Expenses","Profit","Deadline"].map(h => (
+                    <th key={h} style={{ padding:"8px 10px", textAlign: ["Income","Expenses","Profit"].includes(h) ? "right" : "left", color:C.gray, fontSize:10, fontWeight:700, letterSpacing:"0.07em", textTransform:"uppercase", borderBottom:`1px solid ${C.border}` }}>{h}</th>
+                  ))}
+                </tr></thead>
+                <tbody>
+                  {quarterData.map((q,i) => (
+                    <tr key={q.label} style={{ background: i%2===0 ? C.white : C.bg, borderBottom:`1px solid ${C.bg}` }}>
+                      <td style={{ padding:"10px", fontWeight:700, color:C.dark }}>{q.label}</td>
+                      <td style={{ padding:"10px", color:C.gray, fontSize:11 }}>{q.months.map(m=>m.slice(0,3)).join(", ")}</td>
+                      <td style={{ padding:"10px", textAlign:"right", color:C.green, fontWeight:700 }}>{q.income>0 ? fmt(q.income) : "—"}</td>
+                      <td style={{ padding:"10px", textAlign:"right", color:"#c44b00" }}>{q.expenses>0 ? fmt(q.expenses) : "—"}</td>
+                      <td style={{ padding:"10px", textAlign:"right", fontWeight:700, color: q.profit>=0 ? C.green : "#b8000a" }}>{q.income>0||q.expenses>0 ? fmt(q.profit) : "—"}</td>
+                      <td style={{ padding:"10px", fontSize:11, color:C.gray }}>{q.deadline}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Expense categories */}
+          <div style={card}>
+            <div style={cHead}><span style={cTitle}>Expenses by HMRC Category</span></div>
+            <div style={{ padding:"8px 16px 12px" }}>
+              {/* Home */}
+              <div style={{ padding:"10px 0", borderBottom:`1px solid ${C.bg}`, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                <div>
+                  <div style={{ fontWeight:700, fontSize:13 }}>🏠 Use of Home</div>
+                  <div style={{ fontSize:10, color:C.gray }}>{homeMethod === "flat" ? "Flat rate method" : "Room calculation method"}</div>
+                </div>
+                <div style={{ fontFamily:"'Playfair Display',serif", fontWeight:700, fontSize:15, color:C.green }}>{fmt(homeClaim)}</div>
+              </div>
+              {catTotals.map(cat => (
+                <div key={cat.id} style={{ padding:"10px 0", borderBottom:`1px solid ${C.bg}`, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                  <div>
+                    <div style={{ fontWeight:600, fontSize:13 }}>{cat.icon} {cat.label}</div>
+                    <div style={{ fontSize:10, color:C.gray }}>{cat.hmrc}</div>
+                    {cat.pct < 100 && <div style={{ fontSize:10, color:C.green }}>{cat.pct}% of actual spend</div>}
+                  </div>
+                  <div style={{ fontFamily:"'Playfair Display',serif", fontWeight:700, fontSize:15, color:C.green }}>{fmt(cat.total)}</div>
+                </div>
+              ))}
+              {totalExpenses === 0 && <div style={{ textAlign:"center", color:"#ccc", padding:"20px 0", fontSize:13 }}>No expenses logged yet.</div>}
+            </div>
+          </div>
+        </>}
+
+        {/* ════ INCOME ════ */}
+        {tab === "income" && <>
+          <div style={{ background:C.dark, borderRadius:14, padding:"16px", marginBottom:14 }}>
+            <div style={{ fontSize:10, color:"#52796f", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:4 }}>Total Annual Income</div>
+            <div style={{ fontFamily:"'Playfair Display',serif", fontSize:32, fontWeight:900, color:C.light }}>{fmt(totalIncome)}</div>
+            <div style={{ fontSize:11, color:"#52796f", marginTop:4 }}>Enter gross income received per month (before expenses)</div>
+          </div>
+          <div style={{ background:"#fff8e8", border:"1px solid #f4d060", borderRadius:12, padding:"11px 14px", marginBottom:14, fontSize:12, color:"#8a6500" }}>
+            💡 Include all income: parent fees, Tax-Free Childcare payments, funded hours payments from council.
+          </div>
+          {MONTHS.map(m => (
+            <div key={m} style={{ ...card, marginBottom:8 }}>
+              <div style={{ padding:"11px 16px", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+                <div>
+                  <div style={{ fontWeight:700, fontSize:14, color:C.dark }}>{m}</div>
+                  <div style={{ fontSize:10, color:C.gray, marginTop:1 }}>Gross income received</div>
+                </div>
+                <div style={{ display:"flex", alignItems:"center", gap:6 }}>
+                  <span style={{ fontFamily:"'Playfair Display',serif", fontSize:14, fontWeight:700 }}>£</span>
+                  <input type="number" step="0.01" placeholder="0.00" value={income[m]||""}
+                    onChange={e => setIncome({...income,[m]:e.target.value})}
+                    style={{ width:110, border:`1.5px solid ${C.border}`, borderRadius:8, padding:"8px 10px", fontSize:16, fontWeight:700, textAlign:"right", background:C.bg, color:C.dark, fontFamily:"'Playfair Display',serif" }} />
+                </div>
+              </div>
+            </div>
+          ))}
+        </>}
+
+        {/* ════ EXPENSES ════ */}
+        {tab === "expenses" && <>
+          {/* Month selector */}
+          <div style={{ display:"flex", gap:6, overflowX:"auto", paddingBottom:12 }}>
+            {MONTHS.map(m => (
+              <button key={m} onClick={() => setActiveMonth(m)} style={{
+                flexShrink:0, padding:"6px 12px", borderRadius:50,
+                border:`2px solid ${activeMonth===m ? C.green : C.border}`,
+                background: activeMonth===m ? C.green : C.white,
+                color: activeMonth===m ? "#fff" : C.gray,
+                fontSize:11, fontWeight:700, cursor:"pointer", fontFamily:"'Lato',sans-serif"
+              }}>{m.slice(0,3)}</button>
+            ))}
+          </div>
+
+          <div style={{ background:C.dark, borderRadius:12, padding:"13px 16px", marginBottom:14, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+            <div>
+              <div style={{ fontSize:10, color:"#52796f", letterSpacing:"0.1em", textTransform:"uppercase" }}>{activeMonth} Claimable</div>
+              <div style={{ fontFamily:"'Playfair Display',serif", fontSize:24, fontWeight:700, color:C.light, marginTop:3 }}>{fmt(monthExp)}</div>
+            </div>
+            <div style={{ textAlign:"right" }}>
+              <div style={{ fontSize:10, color:"#52796f", letterSpacing:"0.1em", textTransform:"uppercase" }}>Income</div>
+              <div style={{ fontFamily:"'Playfair Display',serif", fontSize:18, fontWeight:700, color:"#fff", marginTop:2 }}>{fmt(monthIncome)}</div>
+            </div>
+          </div>
+
+          {/* Home use method */}
+          <div style={card}>
+            <div style={cHead}>
+              <span style={cTitle}>🏠 Use of Home</span>
+              <div style={{ display:"flex", gap:6, marginTop:6 }}>
+                {["flat","rooms"].map(m => (
+                  <button key={m} onClick={() => setHomeMethod(m)} style={{ ...btn(homeMethod===m ? C.green : C.bg, homeMethod===m ? "#fff" : C.gray), padding:"5px 12px", fontSize:11, border:`1px solid ${homeMethod===m ? C.green : C.border}` }}>
+                    {m === "flat" ? "Flat Rate (£6/wk)" : "Room Calculation"}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div style={{ padding:"14px 16px" }}>
+              {homeMethod === "flat" ? <>
+                <div style={{ fontSize:12, color:C.gray, marginBottom:12 }}>HMRC simplified rate: £6 per week you use your home for childminding.</div>
+                <div style={{ marginBottom:10 }}>
+                  <label style={lbl}>Weeks worked this year</label>
+                  <input type="number" placeholder="48" value={homeSettings.weeksWorked}
+                    onChange={e => setHomeSettings({...homeSettings, weeksWorked:e.target.value})}
+                    style={{ ...inp, width:120 }} />
+                </div>
+                <div style={{ background:"#eaf7e6", borderRadius:10, padding:"12px 14px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                  <div style={{ fontSize:13, color:C.green, fontWeight:600 }}>Annual Claim</div>
+                  <div style={{ fontFamily:"'Playfair Display',serif", fontSize:20, fontWeight:700, color:C.green }}>{fmt(calcHomeFlatRate(homeSettings.weeksWorked))}</div>
+                </div>
+              </> : <>
+                <div style={{ fontSize:12, color:C.gray, marginBottom:12 }}>More accurate — calculates based on rooms used and hours worked. Usually gives a higher claim than flat rate.</div>
+                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:10 }}>
+                  <div><label style={lbl}>Total rooms in home</label><input type="number" value={homeSettings.totalRooms} onChange={e => setHomeSettings({...homeSettings,totalRooms:e.target.value})} style={inp} /></div>
+                  <div><label style={lbl}>Rooms used for childminding</label><input type="number" value={homeSettings.roomsUsed} onChange={e => setHomeSettings({...homeSettings,roomsUsed:e.target.value})} style={inp} /></div>
+                  <div><label style={lbl}>Hours/week childminding</label><input type="number" value={homeSettings.hoursPerWeek} onChange={e => setHomeSettings({...homeSettings,hoursPerWeek:e.target.value})} style={inp} /></div>
+                  <div><label style={lbl}>Weeks worked/year</label><input type="number" value={homeSettings.weeksWorked} onChange={e => setHomeSettings({...homeSettings,weeksWorked:e.target.value})} style={inp} /></div>
+                </div>
+                <div style={{ marginBottom:10 }}>
+                  <label style={lbl}>Total annual household bills (electricity + gas + water)</label>
+                  <div style={{ display:"flex", alignItems:"center", gap:6 }}>
+                    <span style={{ fontWeight:700 }}>£</span>
+                    <input type="number" value={monthly["home_total_bills"]||""} onChange={e => setMonthly({...monthly, home_total_bills:e.target.value})} style={{ ...inp, width:140 }} placeholder="0.00" />
+                  </div>
+                </div>
+                <div style={{ background:"#eaf7e6", borderRadius:10, padding:"12px 14px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                  <div style={{ fontSize:13, color:C.green, fontWeight:600 }}>Annual Claim</div>
+                  <div style={{ fontFamily:"'Playfair Display',serif", fontSize:20, fontWeight:700, color:C.green }}>
+                    {fmt(calcHomeRooms(homeSettings.totalRooms, homeSettings.roomsUsed, homeSettings.hoursPerWeek, homeSettings.weeksWorked, monthly["home_total_bills"]))}
+                  </div>
+                </div>
+              </>}
+            </div>
+          </div>
+
+          {/* Monthly bills per month */}
+          {GROUPS.filter(g => g !== "Travel").map(group => {
+            const cats = CATEGORIES.filter(c => c.group === group && c.type === "monthly" && !["home_flat","home_calc"].includes(c.id));
+            if (!cats.length) return null;
+            return (
+              <div key={group} style={card}>
+                <div style={cHead}><span style={cTitle}>📅 {group} — Monthly Bills</span></div>
+                {cats.map(cat => {
+                  const key   = `${cat.id}_${activeMonth}`;
+                  const raw   = num(monthly[key]);
+                  const claim = raw * (cat.pct/100);
+                  return (
+                    <div key={cat.id} style={{ padding:"11px 16px", borderBottom:`1px solid ${C.bg}` }}>
+                      <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:8 }}>
+                        <div style={{ flex:1 }}>
+                          <div style={{ display:"flex", alignItems:"center", gap:6 }}>
+                            <span style={{ fontSize:17 }}>{cat.icon}</span>
+                            <span style={{ fontWeight:600, fontSize:13 }}>{cat.label}</span>
+                            {cat.pct < 100 && <span style={{ ...tag("#eaf7e6", C.green) }}>{cat.pct}%</span>}
+                          </div>
+                          <div style={{ fontSize:10, color:"#bbb", marginTop:2, marginLeft:23 }}>{cat.hint}</div>
+                        </div>
+                        <div style={{ textAlign:"right", flexShrink:0 }}>
+                          <input type="number" step="0.01" placeholder="0.00"
+                            value={monthly[key]||""} onChange={e => setMonthly({...monthly,[key]:e.target.value})}
+                            style={{ width:90, border:`1.5px solid ${C.border}`, borderRadius:8, padding:"7px 8px", fontSize:14, fontWeight:700, textAlign:"right", background:C.bg, color:C.dark }} />
+                          {claim > 0 && <div style={{ fontSize:10, color:C.green, fontWeight:700, marginTop:2 }}>Claims {fmt(claim)}</div>}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+
+          {/* Receipts */}
+          <div style={card}>
+            <div style={{ ...cHead, display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+              <span style={cTitle}>🧾 Receipts — {activeMonth}</span>
+              <button style={btn()} onClick={() => { setNewReceipt({...newReceipt, month:activeMonth}); setShowReceipt(true); }}>+ Add</button>
+            </div>
+            <div style={{ padding:"4px 16px 12px" }}>
+              {receipts.filter(r => r.month === activeMonth).length === 0
+                ? <div style={{ textAlign:"center", color:"#ccc", padding:"18px 0", fontSize:13 }}>No receipts for {activeMonth}.</div>
+                : receipts.filter(r => r.month === activeMonth).map(r => {
+                  const cat = CATEGORIES.find(c => c.id === r.catId);
+                  return (
+                    <div key={r.id} style={{ display:"flex", alignItems:"center", gap:10, padding:"9px 0", borderBottom:`1px solid ${C.bg}` }}>
+                      <span style={{ fontSize:19, width:26 }}>{cat?.icon}</span>
+                      <div style={{ flex:1 }}>
+                        <div style={{ fontWeight:600, fontSize:12 }}>{cat?.label}</div>
+                        <div style={{ fontSize:11, color:C.gray }}>{r.date} {r.desc && `· ${r.desc}`}</div>
+                      </div>
+                      <div style={{ fontFamily:"'Playfair Display',serif", fontWeight:700, fontSize:14, color:C.green }}>{fmt(r.amount)}</div>
+                      <button onClick={() => setReceipts(receipts.filter(x => x.id !== r.id))}
+                        style={{ background:"none", border:"none", color:"#ddd", cursor:"pointer", fontSize:17 }}>✕</button>
+                    </div>
+                  );
+                })
+              }
+            </div>
+          </div>
+        </>}
+
+        {/* ════ MILEAGE ════ */}
+        {tab === "mileage" && <>
+          <div style={{ background:C.dark, borderRadius:14, padding:"16px", marginBottom:14 }}>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start" }}>
+              <div>
+                <div style={{ fontSize:10, color:"#52796f", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:4 }}>Total Business Miles</div>
+                <div style={{ fontFamily:"'Playfair Display',serif", fontSize:28, fontWeight:700, color:C.light }}>{fmtMi(totalMiles)} miles</div>
+              </div>
+              <div style={{ textAlign:"right" }}>
+                <div style={{ fontSize:10, color:"#52796f", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:4 }}>Mileage Claim</div>
+                <div style={{ fontFamily:"'Playfair Display',serif", fontSize:28, fontWeight:700, color:"#f4a261" }}>{fmt(mileageClaim)}</div>
+              </div>
+            </div>
+            <div style={{ marginTop:10, fontSize:11, color:"#52796f" }}>
+              45p/mile first 10,000 · 25p/mile after · Total: {fmtMi(totalMiles)} miles logged
+            </div>
+          </div>
+
+          <div style={{ background:"#fff8e8", border:"1px solid #f4d060", borderRadius:12, padding:"11px 14px", marginBottom:14, fontSize:12, color:"#8a6500" }}>
+            💡 Log every business journey — playgroup runs, supply trips, bank visits. HMRC requires date, from, to and purpose.
+          </div>
+
+          <div style={{ display:"flex", justifyContent:"flex-end", marginBottom:12 }}>
+            <button style={btn()} onClick={() => setShowMileage(true)}>+ Log Journey</button>
+          </div>
+
+          <div style={card}>
+            <div style={cHead}><span style={cTitle}>Mileage Log</span></div>
+            <div style={{ overflowX:"auto" }}>
+              {mileageLog.length === 0
+                ? <div style={{ textAlign:"center", color:"#ccc", padding:"30px 0", fontSize:13 }}>No journeys logged yet.</div>
+                : <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
+                  <thead><tr style={{ background:C.bg }}>
+                    {["Date","From → To","Purpose","Miles","Claim"].map(h => (
+                      <th key={h} style={{ padding:"8px 10px", textAlign:"left", color:C.gray, fontSize:10, fontWeight:700, letterSpacing:"0.07em", textTransform:"uppercase", borderBottom:`1px solid ${C.border}` }}>{h}</th>
+                    ))}
+                  </tr></thead>
+                  <tbody>
+                    {mileageLog.map((r,i) => (
+                      <tr key={r.id} style={{ background: i%2===0 ? C.white : C.bg, borderBottom:`1px solid ${C.bg}` }}>
+                        <td style={{ padding:"9px 10px", color:C.gray, whiteSpace:"nowrap" }}>{r.date}</td>
+                        <td style={{ padding:"9px 10px", fontWeight:500 }}>{r.from} → {r.to}</td>
+                        <td style={{ padding:"9px 10px", color:C.gray, fontSize:11 }}>{r.purpose}</td>
+                        <td style={{ padding:"9px 10px", fontWeight:700 }}>{r.miles}</td>
+                        <td style={{ padding:"9px 10px", fontWeight:700, color:C.green }}>{fmt(calcMileageClaim(r.miles))}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              }
+            </div>
+          </div>
+        </>}
+
+        {/* ════ MTD ════ */}
+        {tab === "mtd" && <>
+          <div style={{ background:C.dark, borderRadius:14, padding:"16px 16px 14px", marginBottom:14 }}>
+            <div style={{ fontFamily:"'Playfair Display',serif", fontSize:16, fontWeight:700, color:"#fff", marginBottom:4 }}>Making Tax Digital</div>
+            <div style={{ fontSize:12, color:"#52796f" }}>Quarterly digital records required if income exceeds £50,000 from April 2026.</div>
+            <div style={{ marginTop:10, display:"flex", alignItems:"center", gap:10 }}>
+              <div style={{ padding:"6px 14px", borderRadius:50, background: totalIncome >= 50000 ? "#f4a26133" : "#eaf7e633", border:`1px solid ${totalIncome >= 50000 ? "#f4a261" : C.light}`, fontSize:12, fontWeight:700, color: totalIncome >= 50000 ? "#f4a261" : C.light }}>
+                {totalIncome >= 50000 ? "⚠️ MTD Applies" : `✓ £${(50000-totalIncome).toLocaleString("en-GB")} below MTD threshold`}
+              </div>
+            </div>
+          </div>
+
+          {QUARTERS.map((q, qi) => {
+            const qd = quarterData[qi];
+            return (
+              <div key={q.label} style={card}>
+                <div style={{ padding:"13px 16px 11px", background:C.bg, borderBottom:`1px solid ${C.border}`, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                  <div>
+                    <div style={cTitle}>{q.label} — {q.months.map(m=>m.slice(0,3)).join(", ")}</div>
+                    <div style={{ fontSize:11, color:C.gray, marginTop:2 }}>Submission deadline: {q.deadline}</div>
+                  </div>
+                  <span style={{ ...tag(qd.income > 0 ? "#eaf7e6" : "#f7f5f0", qd.income > 0 ? C.green : C.gray) }}>{qd.income > 0 ? "Data entered" : "No data"}</span>
+                </div>
+                <div style={{ padding:"14px 16px" }}>
+                  {[
+                    { l:"Income",   v:fmt(qd.income),   c:C.green  },
+                    { l:"Expenses", v:fmt(qd.expenses), c:"#c44b00"},
+                    { l:"Profit",   v:fmt(qd.profit),   c: qd.profit >= 0 ? C.green : "#b8000a", bold:true },
+                  ].map((row,i) => (
+                    <div key={i} style={{ display:"flex", justifyContent:"space-between", padding:"7px 0", borderBottom: i<2 ? `1px solid ${C.bg}` : "none" }}>
+                      <span style={{ fontSize:13, color:C.gray }}>{row.l}</span>
+                      <span style={{ fontFamily:"'Playfair Display',serif", fontSize: row.bold ? 17 : 15, fontWeight:700, color:row.c }}>{row.v}</span>
+                    </div>
+                  ))}
+                  <div style={{ marginTop:12, background:C.bg, borderRadius:10, padding:"12px 14px", fontSize:12, color:C.gray }}>
+                    📤 When MTD is active, submit this quarter's data to HMRC by <strong style={{ color:C.dark }}>{q.deadline}</strong>. Keep all receipts for 5 years.
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          <div style={{ background:"#fff8e8", border:"1px solid #f4d060", borderRadius:14, padding:"16px", marginTop:4 }}>
+            <div style={{ fontWeight:700, fontSize:13, color:"#8a6500", marginBottom:8 }}>📋 What HMRC requires for MTD</div>
+            {["Date of every transaction","Category (mapped to HMRC categories)","Amount — income and expenses separately","Digital record (photo of receipt recommended)","Quarterly submission via approved MTD software","Annual finalisation by 31 January"].map((r,i) => (
+              <div key={i} style={{ display:"flex", gap:8, padding:"7px 0", borderBottom:"1px solid #f4e8a0", fontSize:12, color:"#8a6500" }}>
+                <span>✓</span><span>{r}</span>
+              </div>
+            ))}
+          </div>
+        </>}
+
+        {/* ════ TAX ════ */}
+        {tab === "tax" && <>
+          <div style={{ background:C.dark, borderRadius:16, padding:"18px 16px", marginBottom:14 }}>
+            <div style={{ fontSize:11, color:"#52796f", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:3 }}>Tax Year {taxYear} — Self Assessment</div>
+            {[
+              { l:"Gross Income",            v:fmt(totalIncome),   c:"#fff"   },
+              { l:"Use of Home",             v:`– ${fmt(homeClaim)}`, c:"#f4a261"},
+              { l:"All Other Expenses",      v:`– ${fmt(totalExpenses - homeClaim)}`, c:"#f4a261"},
+              { l:"Net Taxable Profit",       v:fmt(profit),        c:C.light, large:true },
+            ].map((r,i) => (
+              <div key={i} style={{ display:"flex", justifyContent:"space-between", padding:"9px 0", borderBottom:"1px solid #2d4a3e" }}>
+                <span style={{ fontSize:13, color:"#52796f" }}>{r.l}</span>
+                <span style={{ fontFamily:"'Playfair Display',serif", fontSize:r.large?22:15, fontWeight:700, color:r.c }}>{r.v}</span>
+              </div>
+            ))}
+          </div>
+
+          <div style={card}>
+            <div style={cHead}><span style={cTitle}>Tax & NI Breakdown — 2024/25 Rates</span></div>
+            <div style={{ padding:"8px 16px 16px" }}>
+              {[
+                { l:"Personal Allowance (tax-free)", v:fmt(Math.min(Math.max(profit,0), PERSONAL_ALLOWANCE)), note:"First £12,570 — no tax", c:C.green },
+                { l:"Income Tax",   v:fmt(tax.incomeTax), note:"20% on £12,571–£50,270 / 40% above", c:"#c44b00" },
+                { l:"Class 4 NI",   v:fmt(tax.ni4),       note:"9% on profit £12,570–£50,270",        c:"#c44b00" },
+                { l:"Class 2 NI",   v:fmt(tax.ni2),       note:"£3.45/week if profit over £12,570",   c:"#c44b00" },
+              ].map((r,i) => (
+                <div key={i} style={{ padding:"11px 0", borderBottom:`1px solid ${C.bg}` }}>
+                  <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start" }}>
+                    <div>
+                      <div style={{ fontWeight:600, fontSize:13 }}>{r.l}</div>
+                      <div style={{ fontSize:11, color:"#bbb", marginTop:2 }}>{r.note}</div>
+                    </div>
+                    <div style={{ fontFamily:"'Playfair Display',serif", fontSize:16, fontWeight:700, color:r.c, marginLeft:12, flexShrink:0 }}>{r.v}</div>
+                  </div>
+                </div>
+              ))}
+              <div style={{ marginTop:12, background:C.dark, borderRadius:12, padding:"16px" }}>
+                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                  <div>
+                    <div style={{ fontWeight:700, fontSize:14, color:"#fff" }}>Total Tax Due</div>
+                    <div style={{ fontSize:11, color:"#52796f", marginTop:2 }}>Effective rate: {tax.effectiveRate.toFixed(1)}%</div>
+                  </div>
+                  <div style={{ fontFamily:"'Playfair Display',serif", fontSize:28, fontWeight:900, color:"#f4a261" }}>{fmt(tax.total)}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Set aside */}
+          <div style={{ background:"#fff8e8", border:"1px solid #f4d060", borderRadius:14, padding:"16px", marginBottom:14 }}>
+            <div style={{ fontWeight:700, fontSize:13, color:"#8a6500", marginBottom:8 }}>💡 Set aside every month</div>
+            <div style={{ fontFamily:"'Playfair Display',serif", fontSize:30, fontWeight:700, color:"#8a6500" }}>{fmt(tax.total/12)}<span style={{ fontSize:14, fontWeight:400 }}>/month</span></div>
+            <div style={{ fontSize:12, color:"#a07800", marginTop:6 }}>Put this in a separate savings account every month. Never get caught short at Self Assessment time.</div>
+          </div>
+
+          {/* Payment dates */}
+          <div style={card}>
+            <div style={cHead}><span style={cTitle}>Key Dates — Self Assessment</span></div>
+            <div style={{ padding:"8px 16px 14px" }}>
+              {[
+                { date:"5 April",      desc:"Tax year ends" },
+                { date:"6 April",      desc:"New tax year begins" },
+                { date:"31 July",      desc:"Second payment on account due" },
+                { date:"5 October",    desc:"Register for Self Assessment (if new)" },
+                { date:"31 October",   desc:"Paper tax return deadline" },
+                { date:"31 January",   desc:"Online return deadline + tax payment due" },
+              ].map((r,i) => (
+                <div key={i} style={{ display:"flex", gap:12, padding:"9px 0", borderBottom:`1px solid ${C.bg}`, alignItems:"center" }}>
+                  <div style={{ width:90, fontWeight:700, fontSize:12, color:C.dark, flexShrink:0 }}>{r.date}</div>
+                  <div style={{ fontSize:13, color:"#555" }}>{r.desc}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ borderRadius:12, padding:"13px 15px", fontSize:11, color:C.gray, fontStyle:"italic", background:C.bg, border:`1px solid ${C.border}` }}>
+            ⚠️ This is an estimate only. Always verify with a qualified accountant before submitting your Self Assessment to HMRC.
+          </div>
+        </>}
+      </div>
+
+      {/* ── RECEIPT MODAL ── */}
+      {showReceipt && (
+        <div style={modalWrap} onClick={e => e.target === e.currentTarget && setShowReceipt(false)}>
+          <div style={modalBox}>
+            <div style={{ fontFamily:"'Playfair Display',serif", fontSize:18, fontWeight:700, marginBottom:18 }}>Add Receipt</div>
+            <div style={{ marginBottom:12 }}>
+              <label style={lbl}>Category</label>
+              <select value={newReceipt.catId} onChange={e => setNewReceipt({...newReceipt,catId:e.target.value})} style={inp}>
+                {CATEGORIES.filter(c => c.type === "receipt").map(c => <option key={c.id} value={c.id}>{c.icon} {c.label}</option>)}
+              </select>
+              <div style={{ fontSize:10, color:C.gray, marginTop:4 }}>{CATEGORIES.find(c=>c.id===newReceipt.catId)?.hint}</div>
+            </div>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:12 }}>
+              <div>
+                <label style={lbl}>Date</label>
+                <input type="date" value={newReceipt.date} onChange={e=>setNewReceipt({...newReceipt,date:e.target.value})} style={inp} />
+              </div>
+              <div>
+                <label style={lbl}>Month</label>
+                <select value={newReceipt.month} onChange={e=>setNewReceipt({...newReceipt,month:e.target.value})} style={inp}>
+                  {MONTHS.map(m=><option key={m}>{m}</option>)}
+                </select>
+              </div>
+            </div>
+            <div style={{ marginBottom:12 }}>
+              <label style={lbl}>Description (optional)</label>
+              <input value={newReceipt.desc} onChange={e=>setNewReceipt({...newReceipt,desc:e.target.value})} placeholder="e.g. Tesco nappies, Lidl snacks..." style={inp} />
+            </div>
+            <div style={{ marginBottom:20 }}>
+              <label style={lbl}>Amount (£)</label>
+              <input type="number" step="0.01" placeholder="0.00" value={newReceipt.amount} onChange={e=>setNewReceipt({...newReceipt,amount:e.target.value})}
+                style={{ ...inp, fontSize:22, fontWeight:700, textAlign:"right", fontFamily:"'Playfair Display',serif" }} />
+            </div>
+            <div style={{ display:"flex", gap:10 }}>
+              <button onClick={() => { if(!newReceipt.amount) return; setReceipts([...receipts,{id:Date.now(),...newReceipt}]); setNewReceipt({catId:"food",month:activeMonth,desc:"",amount:"",date:""}); setShowReceipt(false); }} style={{ ...btn(), flex:1, padding:"13px" }}>Save Receipt</button>
+              <button onClick={() => setShowReceipt(false)} style={{ background:C.bg, border:`1px solid ${C.border}`, borderRadius:9, padding:"13px 16px", fontSize:13, cursor:"pointer", color:C.gray }}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MILEAGE MODAL ── */}
+      {showMileage && (
+        <div style={modalWrap} onClick={e => e.target === e.currentTarget && setShowMileage(false)}>
+          <div style={modalBox}>
+            <div style={{ fontFamily:"'Playfair Display',serif", fontSize:18, fontWeight:700, marginBottom:18 }}>Log Journey</div>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:12 }}>
+              <div>
+                <label style={lbl}>Date</label>
+                <input type="date" value={newMileage.date} onChange={e=>setNewMileage({...newMileage,date:e.target.value})} style={inp} />
+              </div>
+              <div>
+                <label style={lbl}>Month</label>
+                <select value={newMileage.month||activeMonth} onChange={e=>setNewMileage({...newMileage,month:e.target.value})} style={inp}>
+                  {MONTHS.map(m=><option key={m}>{m}</option>)}
+                </select>
+              </div>
+            </div>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:12 }}>
+              <div>
+                <label style={lbl}>From</label>
+                <input value={newMileage.from} onChange={e=>setNewMileage({...newMileage,from:e.target.value})} placeholder="e.g. Home" style={inp} />
+              </div>
+              <div>
+                <label style={lbl}>To</label>
+                <input value={newMileage.to} onChange={e=>setNewMileage({...newMileage,to:e.target.value})} placeholder="e.g. Playgroup" style={inp} />
+              </div>
+            </div>
+            <div style={{ marginBottom:12 }}>
+              <label style={lbl}>Purpose</label>
+              <input value={newMileage.purpose} onChange={e=>setNewMileage({...newMileage,purpose:e.target.value})} placeholder="e.g. Playgroup drop-off, supply run" style={inp} />
+            </div>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:12 }}>
+              <div>
+                <label style={lbl}>Miles</label>
+                <input type="number" step="0.1" value={newMileage.miles} onChange={e=>setNewMileage({...newMileage,miles:e.target.value})} placeholder="0.0" style={inp} />
+              </div>
+              <div>
+                <label style={lbl}>Petrol cost (optional)</label>
+                <div style={{ display:"flex", alignItems:"center", gap:4 }}>
+                  <span>£</span>
+                  <input type="number" step="0.01" value={newMileage.petrol} onChange={e=>setNewMileage({...newMileage,petrol:e.target.value})} placeholder="0.00" style={{ ...inp, flex:1 }} />
+                </div>
+              </div>
+            </div>
+            {newMileage.miles > 0 && (
+              <div style={{ background:"#eaf7e6", borderRadius:10, padding:"11px 14px", marginBottom:16, display:"flex", justifyContent:"space-between" }}>
+                <span style={{ fontSize:13, color:C.green, fontWeight:600 }}>Mileage claim for this journey</span>
+                <span style={{ fontFamily:"'Playfair Display',serif", fontSize:16, fontWeight:700, color:C.green }}>{fmt(calcMileageClaim(newMileage.miles))}</span>
+              </div>
+            )}
+            <div style={{ display:"flex", gap:10 }}>
+              <button onClick={() => { if(!newMileage.miles) return; setMileageLog([...mileageLog,{id:Date.now(),...newMileage,month:newMileage.month||activeMonth}]); setNewMileage({date:"",from:"",to:"",miles:"",petrol:"",purpose:""}); setShowMileage(false); }} style={{ ...btn(), flex:1, padding:"13px" }}>Save Journey</button>
+              <button onClick={() => setShowMileage(false)} style={{ background:C.bg, border:`1px solid ${C.border}`, borderRadius:9, padding:"13px 16px", fontSize:13, cursor:"pointer", color:C.gray }}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<App />);
+</script>
+</body>
+</html>
